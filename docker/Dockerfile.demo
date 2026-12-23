@@ -1,0 +1,49 @@
+# WATonomous "control" (Dempster et al., "Real-Time Unified Trajectory Planning and Optimal Control for
+# Urban Autonomous Driving Under Static and Dynamic Obstacle Constraints", ICRA 2023, arXiv 2209.09320)
+# on ROS 1 Noetic / Ubuntu 20.04, CPU only, headless.
+#
+# Build:  docker build -f docker/Dockerfile.demo -t wato-control-demo .
+# Demo:   docker run --rm wato-control-demo
+#         The unmodified Controller, OccupancyCluster and SplineFinder classes drive a kinematic bicycle
+#         (a stand-in for CARLA, whose scenarios are not released) on the course of Fig. 3.
+#         Ends with "[demo] RESULT: PASS|FAIL".
+#         env: COURSES (default 10), OUT (results directory, default a fresh temporary one)
+# Live:   docker run --rm wato-control-demo /ws/src/control_docker/demo/run_live.sh
+#         The same simulator as a ROS node, in real time, with the upstream launch file mpc.launch.
+#
+# The upstream docker/pp_local_planner/Dockerfile copies src/path_planning/feedback, which is
+# src/feedback in this repository, so it does not build as released.
+FROM ros:noetic-ros-core-focal
+
+ENV DEBIAN_FRONTEND=noninteractive
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
+# snapshots.ros.org answers 403: use packages.ros.org with the current key
+RUN rm -f /etc/apt/sources.list.d/ros1-snapshots.list \
+    && apt-get -o Acquire::Retries=5 update \
+    && apt-get -o Acquire::Retries=5 install -y --no-install-recommends curl ca-certificates \
+    && curl -fsSL --retry 5 https://raw.githubusercontent.com/ros/rosdistro/master/ros.key \
+       -o /usr/share/keyrings/ros-archive-keyring.gpg \
+    && echo "deb [signed-by=/usr/share/keyrings/ros-archive-keyring.gpg] http://packages.ros.org/ros/ubuntu focal main" \
+       > /etc/apt/sources.list.d/ros1-latest.list \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN apt-get -o Acquire::Retries=5 update \
+    && apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
+       build-essential python3-pip python3-numpy python3-shapely python3-matplotlib libeigen3-dev \
+       ros-noetic-tf ros-noetic-tf2-geometry-msgs ros-noetic-autoware-lanelet2-msgs \
+       ros-noetic-geographic-msgs ros-noetic-visualization-msgs ros-noetic-roslaunch \
+    && rm -rf /var/lib/apt/lists/*
+
+# CasADi of the time of the paper; the wheel brings IPOPT with MUMPS (no HSL)
+RUN pip3 install --no-cache-dir --retries 10 --no-deps casadi==3.5.5
+
+COPY src/ros_msgs /ws/src/ros_msgs
+COPY src/feedback /ws/src/feedback
+RUN source /opt/ros/noetic/setup.bash && cd /ws && catkin_make -DCMAKE_BUILD_TYPE=Release -j2
+
+COPY docker /ws/src/control_docker
+RUN chmod +x /ws/src/control_docker/demo/*.sh && useradd -m -u 1000 wato
+ENV PYTHONUNBUFFERED=1 ROSCONSOLE_STDOUT_LINE_BUFFERED=1 OMP_NUM_THREADS=1 MPLBACKEND=Agg
+USER wato
+CMD ["/ws/src/control_docker/demo/run_demo.sh"]

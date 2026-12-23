@@ -1,0 +1,22 @@
+--- a/src/feedback/mpc/utils.py
++++ b/src/feedback/mpc/utils.py
+@@ -348,8 +348,8 @@
+     u = np.ones(N) / N
+     while err > tol:
+         # assert u.sum() == 1 # invariant
+-        X = np.dot(np.dot(Q, np.diag(u)), Q.T)
+-        M = np.diag(np.dot(np.dot(Q.T, np.linalg.inv(X)), Q))
++        X = np.dot(Q * u, Q.T)
++        M = np.sum(np.dot(Q.T, np.linalg.inv(X)) * Q.T, axis=1)
+         jdx = np.argmax(M)
+         step_size = (M[jdx] - d - 1.0) / ((d + 1) * (M[jdx] - 1.0))
+         new_u = (1 - step_size) * u
+@@ -359,7 +359,7 @@
+     c = np.dot(u, points)
+     A = (
+         np.linalg.inv(
+-            np.dot(np.dot(points.T, np.diag(u)), points) - np.multiply.outer(c, c)
++            np.dot(points.T * u, points) - np.multiply.outer(c, c)
+         )
+         / d
+     )
